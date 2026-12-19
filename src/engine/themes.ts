@@ -4,73 +4,75 @@ export interface ThemePalette {
   muted: string;
   accent: string;
   accentText: string;
-  /** RGB 0..1 for WebGL absorption (darkness inside thick glass) */
-  absorb: [number, number, number];
-  /** RGB 0..1 for WebGL subsurface glow */
-  glow: [number, number, number];
-  /** RGB 0..1 for background tint inside shader */
-  backdrop: [number, number, number];
+  /** RGB 0..1: how much light survives 1.25 units of jelly (jellico-style clear transmission) */
+  clear: [number, number, number];
+  /** RGB 0..1: internal subsurface glow */
+  lit: [number, number, number];
+  /** RGB 0..1: studio/wall milk backdrop */
+  milk: [number, number, number];
 }
+
+export const soak = (c: number) => -Math.log(Math.max(c, 0.01)) / 1.25;
 
 export const THEMES: Record<string, ThemePalette> = {
   hero: {
-    bg: '#f5f6fa',
-    ink: '#0e1320',
-    muted: '#4b5568',
-    accent: '#2563eb',
+    bg: '#f1f8ff',
+    ink: '#052a55',
+    muted: '#3b5c85',
+    accent: '#0b7df0',
     accentText: '#ffffff',
-    absorb: [0.35, 0.14, 0.04],
-    glow: [0.22, 0.52, 1.0],
-    backdrop: [0.96, 0.965, 0.98],
+    clear: [0.08, 0.44, 0.90],
+    lit: [0.10, 0.48, 1.0],
+    milk: [0.88, 0.94, 1.0],
   },
   workflow: {
-    bg: '#f0f7f4',
-    ink: '#0b221a',
-    muted: '#3b5a4e',
-    accent: '#059669',
+    bg: '#effffb',
+    ink: '#00382f',
+    muted: '#2a665a',
+    accent: '#00b096',
     accentText: '#ffffff',
-    absorb: [0.38, 0.06, 0.18],
-    glow: [0.08, 0.82, 0.56],
-    backdrop: [0.94, 0.97, 0.955],
+    clear: [0.04, 0.64, 0.50],
+    lit: [0.04, 0.58, 0.45],
+    milk: [0.84, 0.98, 0.94],
   },
   solutions: {
-    bg: '#f6f3ff',
-    ink: '#1a1033',
-    muted: '#534572',
-    accent: '#6d28d9',
+    bg: '#f8f2ff',
+    ink: '#2f0c5e',
+    muted: '#61418c',
+    accent: '#8f35e6',
     accentText: '#ffffff',
-    absorb: [0.16, 0.34, 0.04],
-    glow: [0.56, 0.32, 1.0],
-    backdrop: [0.965, 0.953, 1.0],
+    clear: [0.46, 0.14, 0.84],
+    lit: [0.58, 0.20, 1.0],
+    milk: [0.94, 0.88, 1.0],
   },
   aeo: {
-    bg: '#fff6f0',
-    ink: '#241106',
-    muted: '#6b4730',
-    accent: '#ea580c',
+    bg: '#fff5ea',
+    ink: '#571d00',
+    muted: '#874828',
+    accent: '#f76a00',
     accentText: '#ffffff',
-    absorb: [0.04, 0.24, 0.42],
-    glow: [1.0, 0.44, 0.14],
-    backdrop: [1.0, 0.965, 0.94],
+    clear: [0.88, 0.36, 0.04],
+    lit: [1.0, 0.40, 0.05],
+    milk: [1.0, 0.92, 0.82],
   },
   process: {
-    bg: '#f3f6fb',
-    ink: '#0f172a',
-    muted: '#475569',
-    accent: '#0284c7',
+    bg: '#f8ffe6',
+    ink: '#1d3d00',
+    muted: '#4b6b28',
+    accent: '#4fa800',
     accentText: '#ffffff',
-    absorb: [0.32, 0.12, 0.04],
-    glow: [0.14, 0.68, 0.96],
-    backdrop: [0.953, 0.965, 0.984],
+    clear: [0.38, 0.82, 0.06],
+    lit: [0.44, 0.92, 0.08],
+    milk: [0.93, 0.99, 0.82],
   },
   contact: {
-    bg: '#0b101d',
-    ink: '#f8fafc',
-    muted: '#94a3b8',
-    accent: '#38bdf8',
-    accentText: '#08101c',
-    absorb: [0.28, 0.08, 0.02],
-    glow: [0.24, 0.78, 1.0],
-    backdrop: [0.043, 0.063, 0.114],
+    bg: '#fff1f3',
+    ink: '#57061f',
+    muted: '#85364d',
+    accent: '#ef1f52',
+    accentText: '#ffffff',
+    clear: [0.84, 0.09, 0.18],
+    lit: [1.0, 0.12, 0.22],
+    milk: [1.0, 0.86, 0.90],
   },
 };

@@ -1,7 +1,7 @@
 import gsap from 'gsap';
 import { SystemCore, type Spot } from './body';
 import { FS, MAX_BODIES, VS } from './shader';
-import { THEMES } from './themes';
+import { soak, THEMES } from './themes';
 import { Wall } from './wall';
 
 export interface StageEvents {
@@ -17,10 +17,8 @@ const SCENE_WORDS: Record<string, string> = {
   contact: 'START',
 };
 
-function hexToRgb(hex: string): [number, number, number] {
-  const n = parseInt(hex.slice(1), 16);
-  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
-}
+const linear = (hex: string): [number, number, number] =>
+  [1, 3, 5].map((i) => Math.pow(parseInt(hex.slice(i, i + 2), 16) / 255, 2.2)) as [number, number, number];
 
 export class Stage {
   readonly core = new SystemCore();
@@ -36,11 +34,11 @@ export class Stage {
   private w = 1;
   private h = 1;
   private time = 0;
-  private targetAbsorb: [number, number, number] = [...THEMES.hero.absorb];
-  private targetGlow: [number, number, number] = [...THEMES.hero.glow];
-  private targetBackdrop: [number, number, number] = [...THEMES.hero.backdrop];
-  private targetInk: [number, number, number] = hexToRgb(THEMES.hero.ink);
-  private currentInk: [number, number, number] = hexToRgb(THEMES.hero.ink);
+  private targetSig: [number, number, number] = THEMES.hero.clear.map(soak) as [number, number, number];
+  private targetLit: [number, number, number] = [...THEMES.hero.lit];
+  private targetMilk: [number, number, number] = [...THEMES.hero.milk];
+  private targetInk: [number, number, number] = linear(THEMES.hero.ink);
+  private currentInk: [number, number, number] = linear(THEMES.hero.ink);
   private off: (() => void)[] = [];
 
   constructor(
@@ -100,17 +98,20 @@ export class Stage {
     for (const name of [
       'uRes',
       'uTime',
+      'uWave',
       'uShape',
       'uGoo',
       'uSplit',
-      'uAbsorb',
-      'uGlow',
-      'uBackdrop',
+      'uSig',
+      'uLit',
+      'uMilk',
       'uInkCol',
+      'uL',
       'uPointer',
       'uBodies',
-      'uStretch',
-      'uDeform',
+      'uInvA',
+      'uQ',
+      'uBub',
       'uWordTex',
       'uWordRect',
     ]) {
@@ -123,7 +124,7 @@ export class Stage {
     const aspect = this.w / Math.max(this.h, 1);
     const nx = (sx / Math.max(this.w, 1)) * 2 - 1;
     const ny = 1 - (sy / Math.max(this.h, 1)) * 2;
-    const scale = 5.2 * 0.56;
+    const scale = 6.4 * 0.34;
     return [nx * aspect * scale, ny * scale];
   }
 
@@ -134,8 +135,8 @@ export class Stage {
       this.core.x.to = wx;
       this.core.y.to = wy;
     }
-    const worldRadius = (spot.wide / Math.max(this.h, 1)) * 5.2 * 0.56;
-    this.core.radius.to = Math.max(0.35, Math.min(1.48, worldRadius));
+    const worldRadius = (spot.wide / Math.max(this.h, 1)) * 6.4 * 0.34;
+    this.core.radius.to = Math.max(0.35, Math.min(1.38, worldRadius));
   }
 
   setMode(shape: number, split: number) {
@@ -145,25 +146,23 @@ export class Stage {
 
   setTheme(sceneKey: string) {
     const t = THEMES[sceneKey] ?? THEMES.hero;
-    this.targetAbsorb = [...t.absorb];
-    this.targetGlow = [...t.glow];
-    this.targetBackdrop = [...t.backdrop];
-    this.targetInk = hexToRgb(t.ink);
+    this.targetSig = t.clear.map(soak) as [number, number, number];
+    this.targetLit = [...t.lit];
+    this.targetMilk = [...t.milk];
+    this.targetInk = linear(t.ink);
     this.wall?.setWord(SCENE_WORDS[sceneKey] ?? 'KRAMA');
   }
 
   drag(deltaY: number) {
-    const impulse = Math.max(-0.4, Math.min(0.4, deltaY * 0.0026));
-    this.core.sy.v += impulse * 9;
-    this.core.sx.v -= impulse * 4.5;
-    this.core.tiltX.v += impulse * 10;
-    this.core.y.v -= impulse * 5;
+    const v = Math.max(-0.35, Math.min(0.35, deltaY * 0.0024));
+    this.core.knock([0, -0.5, 0], [0, v * 12, 0], 1);
+    this.core.pitch.v += v * 9;
+    this.core.y.v -= v * 4.5;
   }
 
   poke() {
-    this.core.sy.v -= 4.2;
-    this.core.sx.v += 3.8;
-    this.core.ripple.v += 6.0;
+    this.core.squash(3.6);
+    this.core.knock([0.2, 0.2, 0.4], [0, -1.8, -2.4], 1);
   }
 
   private resize = () => {
@@ -191,19 +190,16 @@ export class Stage {
         this.core.y.to = this.anchorSpot[1] + (ty - this.anchorSpot[1]) * 0.72;
         const dx = wx - prevX;
         const dy = wy - prevY;
-        this.core.sx.to = 1 + Math.min(0.28, Math.abs(dx) * 1.4);
-        this.core.sy.to = 1 + Math.min(0.28, Math.abs(dy) * 1.4);
-        this.core.shearX.to = Math.max(-0.25, Math.min(0.25, dx * 1.6));
-        this.core.shearY.to = Math.max(-0.25, Math.min(0.25, dy * 1.6));
+        this.core.knock([0, 0, 0.5], [dx * 22, dy * 22, 0], 1);
       } else {
         const dx = wx - this.core.x.x;
         const dy = wy - this.core.y.x;
         if (Math.hypot(dx, dy) < this.core.radius.x * 1.45) {
-          this.core.tiltY.to = dx * 0.28;
-          this.core.tiltX.to = -dy * 0.28;
+          this.core.yaw.to = dx * 0.26;
+          this.core.pitch.to = -dy * 0.26;
         } else {
-          this.core.tiltY.to = 0;
-          this.core.tiltX.to = 0;
+          this.core.yaw.to = 0;
+          this.core.pitch.to = 0;
         }
       }
     };
@@ -226,11 +222,7 @@ export class Stage {
         this.grabbing = false;
         this.core.x.to = this.anchorSpot[0];
         this.core.y.to = this.anchorSpot[1];
-        this.core.sx.to = 1;
-        this.core.sy.to = 1;
-        this.core.shearX.to = 0;
-        this.core.shearY.to = 0;
-        this.core.ripple.v += 5.5;
+        this.core.squash(-2.8);
       }
     };
 
@@ -254,9 +246,9 @@ export class Stage {
 
     const lerp = 1 - Math.exp(-dt * 4.5);
     for (let i = 0; i < 3; i++) {
-      this.core.absorb[i] += (this.targetAbsorb[i] - this.core.absorb[i]) * lerp;
-      this.core.glow[i] += (this.targetGlow[i] - this.core.glow[i]) * lerp;
-      this.core.backdrop[i] += (this.targetBackdrop[i] - this.core.backdrop[i]) * lerp;
+      this.core.sig[i] += (this.targetSig[i] - this.core.sig[i]) * lerp;
+      this.core.lit[i] += (this.targetLit[i] - this.core.lit[i]) * lerp;
+      this.core.milk[i] += (this.targetMilk[i] - this.core.milk[i]) * lerp;
       this.currentInk[i] += (this.targetInk[i] - this.currentInk[i]) * lerp;
     }
 
@@ -270,48 +262,77 @@ export class Stage {
   private renderGL() {
     const gl = this.gl!;
     const u = this.uniforms;
+    const c = this.core;
+    const s = Math.max(c.radius.x, 0.08);
+
     gl.uniform2f(u.uRes, this.canvas.width, this.canvas.height);
     gl.uniform1f(u.uTime, this.time);
-    gl.uniform1f(u.uShape, this.core.shape.x);
-    gl.uniform1f(u.uGoo, 0.44);
-    gl.uniform1f(u.uSplit, this.core.split.x);
-    gl.uniform3fv(u.uAbsorb, this.core.absorb);
-    gl.uniform3fv(u.uGlow, this.core.glow);
-    gl.uniform3fv(u.uBackdrop, this.core.backdrop);
+    gl.uniform1f(u.uWave, c.wave);
+    gl.uniform1f(u.uShape, c.shape.x);
+    gl.uniform1f(u.uGoo, 0.38);
+    gl.uniform1f(u.uSplit, c.split.x);
+    gl.uniform3fv(u.uSig, c.sig);
+    gl.uniform3fv(u.uLit, c.lit);
+    gl.uniform3fv(u.uMilk, c.milk);
     gl.uniform3fv(u.uInkCol, this.currentInk);
+    gl.uniform3f(u.uL, -0.45, 0.78, -0.33);
     gl.uniform4f(u.uPointer, this.pointer.x, this.pointer.y, this.pointer.press, this.pointer.active);
-    gl.uniform4f(u.uStretch, this.core.sx.x, this.core.sy.x, this.core.shearX.x, this.core.shearY.x);
-    gl.uniform4f(u.uDeform, 0, this.core.tiltX.x, this.core.tiltY.x, this.core.ripple.x * 0.1);
+
+    // Build inverse 3x3 affine matrix (rotation + 9 spring stretch/shear)
+    const cy = Math.cos(c.yaw.x), sy = Math.sin(c.yaw.x);
+    const cp = Math.cos(c.pitch.x), sp = Math.sin(c.pitch.x);
+    const cr = Math.cos(c.roll.x), sr = Math.sin(c.roll.x);
+    const r00 = cy * cr + sy * sp * sr, r01 = -cy * sr + sy * sp * cr, r02 = sy * cp;
+    const r10 = cp * sr, r11 = cp * cr, r12 = -sp;
+    const r20 = -sy * cr + cy * sp * sr, r21 = sy * sr + cy * sp * cr, r22 = cy * cp;
+    const a = c.a;
+    const invA = new Float32Array([
+      (r00 * (1 - a[0]) + r10 * -a[3] + r20 * -a[6]) / s,
+      (r01 * (1 - a[0]) + r11 * -a[3] + r21 * -a[6]) / s,
+      (r02 * (1 - a[0]) + r12 * -a[3] + r22 * -a[6]) / s,
+      (r00 * -a[1] + r10 * (1 - a[4]) + r20 * -a[7]) / s,
+      (r01 * -a[1] + r11 * (1 - a[4]) + r21 * -a[7]) / s,
+      (r02 * -a[1] + r12 * (1 - a[4]) + r22 * -a[7]) / s,
+      (r00 * -a[2] + r10 * -a[5] + r20 * (1 - a[8])) / s,
+      (r01 * -a[2] + r11 * -a[5] + r21 * (1 - a[8])) / s,
+      (r02 * -a[2] + r12 * -a[5] + r22 * (1 - a[8])) / s,
+    ]);
+    gl.uniform3fv(u.uInvA, invA);
+
+    const q = c.q;
+    const qPacked = new Float32Array(18);
+    for (let k = 0; k < 6; k++) {
+      qPacked[k * 3] = q[k];
+      qPacked[k * 3 + 1] = q[6 + k];
+      qPacked[k * 3 + 2] = q[12 + k];
+    }
+    gl.uniform3fv(u.uQ, qPacked);
+    gl.uniform4fv(u.uBub, c.bub);
 
     const word = this.wall?.current;
     if (word?.tex) {
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, word.tex);
       gl.uniform1i(u.uWordTex, 1);
-      const halfW = 3.2;
+      const halfW = 3.0;
       const halfH = halfW * (word.h / Math.max(word.w, 1));
-      gl.uniform4f(u.uWordRect, this.core.x.x * 0.35, this.core.y.x * 0.35, halfW, halfH);
+      gl.uniform4f(u.uWordRect, c.x.x * 0.35, c.y.x * 0.35, halfW, halfH);
     }
 
     const bodies = new Float32Array(MAX_BODIES * 4);
-    const cx = this.core.x.x;
-    const cy = this.core.y.x;
-    const cr = this.core.radius.x;
-    const sp = this.core.split.x;
-
-    bodies[0] = cx;
-    bodies[1] = cy;
+    bodies[0] = c.x.x;
+    bodies[1] = c.y.x;
     bodies[2] = 0;
-    bodies[3] = cr * (1 - sp * 0.25);
+    bodies[3] = s * (1 - c.split.x * 0.25);
 
     const angles = [0.6, 2.2, 3.8, 5.1, 1.3];
     for (let i = 1; i < MAX_BODIES; i++) {
-      const a = angles[i - 1] + this.time * (0.35 + i * 0.08);
-      const dist = cr * (0.4 + sp * 1.15);
-      bodies[i * 4 + 0] = cx + Math.cos(a) * dist;
-      bodies[i * 4 + 1] = cy + Math.sin(a) * dist * 0.72;
-      bodies[i * 4 + 2] = Math.sin(a * 1.3) * 0.25 * sp;
-      bodies[i * 4 + 3] = sp > 0.02 ? cr * (0.28 + 0.12 * sp) : 0.0;
+      const ang = angles[i - 1] + this.time * (0.35 + i * 0.08);
+      const dist = s * (0.4 + c.split.x * 1.15);
+      bodies[i * 4 + 0] = c.x.x + Math.cos(ang) * dist;
+      bodies[i * 4 + 1] = c.y.x + Math.sin(ang) * dist * 0.72;
+      bodies[i * 4 + 2] = Math.sin(ang * 1.3) * 0.22 * c.split.x;
+      bodies[i * 4 + 3] = c.split.x > 0.02 ? s * (0.28 + 0.12 * c.split.x) : 0.0;
     }
 
     gl.uniform4fv(u.uBodies, bodies);
@@ -320,7 +341,7 @@ export class Stage {
 
   private render2D() {
     const ctx = this.ctx2d!;
-    const [r, g, b] = this.core.backdrop.map((v) => Math.round(v * 255));
+    const [r, g, b] = this.core.milk.map((v) => Math.round(Math.pow(v, 1 / 2.2) * 255));
     ctx.fillStyle = `rgb(${r},${g},${b})`;
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
   }
