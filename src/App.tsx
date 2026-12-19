@@ -1,7 +1,10 @@
+import gsap from 'gsap';
 import { useEffect, useRef, useState } from 'react';
+import { Goo } from './components/Goo';
 import { AEO_EXAMPLES, SOLUTIONS, WORKFLOW_STEPS } from './content/krama';
 import { Stage } from './engine/stage';
 import { THEMES } from './engine/themes';
+import { jellySkin } from './lib/skin';
 import { placeStage } from './scroll/place';
 import { smoothWheel } from './scroll/smoothWheel';
 
@@ -38,9 +41,10 @@ export function App() {
     const offWheel = smoothWheel();
     let lastY = scrollY;
     const onScroll = () => {
-      const dy = scrollY - lastY;
+      const dy = gsap.utils.clamp(-120, 120, scrollY - lastY);
       lastY = scrollY;
       stage.drag(dy);
+      jellySkin.sag(-dy * 0.75);
     };
     addEventListener('scroll', onScroll, { passive: true });
 
@@ -67,17 +71,20 @@ export function App() {
     <>
       <canvas ref={canvasRef} className="stage-canvas" aria-hidden="true" />
 
-      <header className="nav">
-        <a href="#hero" className="brand">
-          krama
-        </a>
-        <nav className="nav-links" aria-label="Primary">
-          <a href="#workflow">Workflows</a>
-          <a href="#solutions">Solutions</a>
-          <a href="#aeo">AEO India</a>
-          <a href="#contact" className="nav-cta">
-            Book a Call
+      <header className="nav-wrap">
+        <nav className="nav" aria-label="Primary">
+          <Goo />
+          <a href="#hero" className="brand">
+            krama
           </a>
+          <div className="nav-links">
+            <a href="#workflow">Workflows</a>
+            <a href="#solutions">Solutions</a>
+            <a href="#aeo">AEO India</a>
+            <a href="#contact" className="nav-cta">
+              Book a Call
+            </a>
+          </div>
         </nav>
       </header>
 
@@ -98,16 +105,18 @@ export function App() {
               </p>
               <div className="actions">
                 <a href="#contact" className="btn primary">
+                  <Goo dark />
                   Start Your System
                 </a>
                 <a href="#aeo" className="btn ghost">
+                  <Goo />
                   Explore AEO India
                 </a>
               </div>
             </div>
             <div className="spot-wrap">
               <i className="spot" aria-hidden="true" />
-              <span className="hint">Drag or click the core</span>
+              <span className="hint">Grab &amp; pull the core</span>
             </div>
           </div>
         </section>
@@ -122,7 +131,9 @@ export function App() {
                 {WORKFLOW_STEPS.map((s, i) => (
                   <li key={s.title} className={i === workflowStep ? 'step active' : 'step'}>
                     <h3>{s.title}</h3>
-                    <p>{s.body}</p>
+                    <div>
+                      <p>{s.body}</p>
+                    </div>
                   </li>
                 ))}
               </ol>
@@ -141,7 +152,7 @@ export function App() {
             </div>
             <div className="solutions-panel">
               <span className="eyebrow">Built for Every Stage</span>
-              <h2>Software & systems tailored to your growth.</h2>
+              <h2>Software &amp; systems tailored to your growth.</h2>
               <div className="pill-row" role="tablist">
                 {SOLUTIONS.map((item, i) => (
                   <button
@@ -155,11 +166,12 @@ export function App() {
                       stageRef.current?.poke();
                     }}
                   >
+                    <Goo dark={i === activeSolution} />
                     {item.tag}
                   </button>
                 ))}
               </div>
-              <article className="card">
+              <article className="editorial-panel">
                 <span className="card-meta">{SOLUTIONS[activeSolution].clients}</span>
                 <h3>{SOLUTIONS[activeSolution].title}</h3>
                 <p>{SOLUTIONS[activeSolution].desc}</p>
@@ -190,11 +202,12 @@ export function App() {
                       stageRef.current?.poke();
                     }}
                   >
+                    <Goo dark={i === activeAeo} />
                     Query #{i + 1}
                   </button>
                 ))}
               </div>
-              <div className="aeo-card">
+              <div className="editorial-panel">
                 <div className="aeo-query">“{AEO_EXAMPLES[activeAeo].query}”</div>
                 <p className="aeo-answer">{AEO_EXAMPLES[activeAeo].answer}</p>
                 <span className="aeo-badge">{AEO_EXAMPLES[activeAeo].citation}</span>
@@ -215,16 +228,16 @@ export function App() {
               <i className="spot" aria-hidden="true" />
             </div>
             <div className="cards-3">
-              <article className="card">
-                <h3>Discovery & Ops Audit</h3>
-                <p>We shadow your current workflow and pinpoint high-ROI automation & AEO wins.</p>
+              <article className="editorial-panel">
+                <h3>Discovery &amp; Ops Audit</h3>
+                <p>We shadow your current workflow and pinpoint high-ROI automation &amp; AEO wins.</p>
               </article>
-              <article className="card">
-                <h3>Architecture & Build</h3>
+              <article className="editorial-panel">
+                <h3>Architecture &amp; Build</h3>
                 <p>Weekly shippable milestones—clean code, clear documentation, zero black boxes.</p>
               </article>
-              <article className="card">
-                <h3>Scale & AI Visibility</h3>
+              <article className="editorial-panel">
+                <h3>Scale &amp; AI Visibility</h3>
                 <p>Ongoing workflow tuning and AEO monitoring as your market and team grow.</p>
               </article>
             </div>
@@ -236,16 +249,18 @@ export function App() {
           <div className="contact-grid">
             <div className="contact-copy">
               <span className="eyebrow">Let’s Build</span>
-              <h2>Ready to streamline your workflows & own AI search?</h2>
+              <h2>Ready to streamline your workflows &amp; own AI search?</h2>
               <p className="lead">
                 Whether you’re an early-stage startup, a growing Indian SMB, or an enterprise team,
                 let’s map your system in a 30-minute call.
               </p>
               <div className="actions">
                 <a href="mailto:hello@krama.in" className="btn primary">
+                  <Goo dark />
                   hello@krama.in
                 </a>
                 <a href="#hero" className="btn ghost">
+                  <Goo />
                   Back to Top
                 </a>
               </div>

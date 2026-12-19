@@ -2,15 +2,31 @@ import gsap from 'gsap';
 import { SystemCore, type Spot } from './body';
 import { FS, MAX_BODIES, VS } from './shader';
 import { THEMES } from './themes';
+import { Wall } from './wall';
 
 export interface StageEvents {
   frame?(): void;
+}
+
+const SCENE_WORDS: Record<string, string> = {
+  hero: 'KRAMA',
+  workflow: 'FLOW',
+  solutions: 'BUILD',
+  aeo: 'ANSWER',
+  process: 'SCALE',
+  contact: 'START',
+};
+
+function hexToRgb(hex: string): [number, number, number] {
+  const n = parseInt(hex.slice(1), 16);
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 }
 
 export class Stage {
   readonly core = new SystemCore();
   private gl: WebGL2RenderingContext | null = null;
   private ctx2d: CanvasRenderingContext2D | null = null;
+  private wall: Wall | null = null;
   private program: WebGLProgram | null = null;
   private uniforms: Record<string, WebGLUniformLocation | null> = {};
   private pointer = { x: 0, y: 0, press: 0, active: 0 };
@@ -23,6 +39,8 @@ export class Stage {
   private targetAbsorb: [number, number, number] = [...THEMES.hero.absorb];
   private targetGlow: [number, number, number] = [...THEMES.hero.glow];
   private targetBackdrop: [number, number, number] = [...THEMES.hero.backdrop];
+  private targetInk: [number, number, number] = hexToRgb(THEMES.hero.ink);
+  private currentInk: [number, number, number] = hexToRgb(THEMES.hero.ink);
   private off: (() => void)[] = [];
 
   constructor(
@@ -37,6 +55,8 @@ export class Stage {
 
     if (gl && this.initGL(gl)) {
       this.gl = gl;
+      this.wall = new Wall(gl);
+      this.wall.setWord('KRAMA');
     } else {
       this.ctx2d = canvas.getContext('2d');
     }
@@ -86,10 +106,13 @@ export class Stage {
       'uAbsorb',
       'uGlow',
       'uBackdrop',
+      'uInkCol',
       'uPointer',
       'uBodies',
       'uStretch',
       'uDeform',
+      'uWordTex',
+      'uWordRect',
     ]) {
       this.uniforms[name] = gl.getUniformLocation(prog, name);
     }
@@ -112,7 +135,7 @@ export class Stage {
       this.core.y.to = wy;
     }
     const worldRadius = (spot.wide / Math.max(this.h, 1)) * 5.2 * 0.56;
-    this.core.radius.to = Math.max(0.32, Math.min(1.45, worldRadius));
+    this.core.radius.to = Math.max(0.35, Math.min(1.48, worldRadius));
   }
 
   setMode(shape: number, split: number) {
@@ -125,9 +148,10 @@ export class Stage {
     this.targetAbsorb = [...t.absorb];
     this.targetGlow = [...t.glow];
     this.targetBackdrop = [...t.backdrop];
+    this.targetInk = hexToRgb(t.ink);
+    this.wall?.setWord(SCENE_WORDS[sceneKey] ?? 'KRAMA');
   }
 
-  /** Feed scroll velocity into the liquid-glass spring physics. */
   drag(deltaY: number) {
     const impulse = Math.max(-0.4, Math.min(0.4, deltaY * 0.0026));
     this.core.sy.v += impulse * 9;
@@ -163,7 +187,6 @@ export class Stage {
       if (this.grabbing) {
         const tx = wx - this.grabOffset[0];
         const ty = wy - this.grabOffset[1];
-        // Elastic pull: follows cursor but resists slightly so it stretches!
         this.core.x.to = this.anchorSpot[0] + (tx - this.anchorSpot[0]) * 0.72;
         this.core.y.to = this.anchorSpot[1] + (ty - this.anchorSpot[1]) * 0.72;
         const dx = wx - prevX;
@@ -234,6 +257,7 @@ export class Stage {
       this.core.absorb[i] += (this.targetAbsorb[i] - this.core.absorb[i]) * lerp;
       this.core.glow[i] += (this.targetGlow[i] - this.core.glow[i]) * lerp;
       this.core.backdrop[i] += (this.targetBackdrop[i] - this.core.backdrop[i]) * lerp;
+      this.currentInk[i] += (this.targetInk[i] - this.currentInk[i]) * lerp;
     }
 
     if (this.gl && this.program) {
@@ -254,21 +278,20 @@ export class Stage {
     gl.uniform3fv(u.uAbsorb, this.core.absorb);
     gl.uniform3fv(u.uGlow, this.core.glow);
     gl.uniform3fv(u.uBackdrop, this.core.backdrop);
+    gl.uniform3fv(u.uInkCol, this.currentInk);
     gl.uniform4f(u.uPointer, this.pointer.x, this.pointer.y, this.pointer.press, this.pointer.active);
-    gl.uniform4f(
-      u.uStretch,
-      this.core.sx.x,
-      this.core.sy.x,
-      this.core.shearX.x,
-      this.core.shearY.x
-    );
-    gl.uniform4f(
-      u.uDeform,
-      0,
-      this.core.tiltX.x,
-      this.core.tiltY.x,
-      this.core.ripple.x * 0.1
-    );
+    gl.uniform4f(u.uStretch, this.core.sx.x, this.core.sy.x, this.core.shearX.x, this.core.shearY.x);
+    gl.uniform4f(u.uDeform, 0, this.core.tiltX.x, this.core.tiltY.x, this.core.ripple.x * 0.1);
+
+    const word = this.wall?.current;
+    if (word?.tex) {
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, word.tex);
+      gl.uniform1i(u.uWordTex, 1);
+      const halfW = 3.2;
+      const halfH = halfW * (word.h / Math.max(word.w, 1));
+      gl.uniform4f(u.uWordRect, this.core.x.x * 0.35, this.core.y.x * 0.35, halfW, halfH);
+    }
 
     const bodies = new Float32Array(MAX_BODIES * 4);
     const cx = this.core.x.x;
