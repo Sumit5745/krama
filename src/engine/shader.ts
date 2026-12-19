@@ -19,21 +19,27 @@ out vec4 fragColor;
 uniform vec2 uRes;
 uniform float uTime;
 uniform float uWave;
-uniform float uShape;
+uniform float uShape;      // 0 = slab, 1 = workflow, 2 = solutions reel, 3 = aeo beacon
 uniform float uGoo;
 uniform float uSplit;
+uniform float uReelMode;   // 0..1 when solutions 3D carousel is active
 uniform vec3 uSig;
 uniform vec3 uLit;
-uniform vec3 uMilk;
-uniform vec3 uInkCol;
+uniform vec3 uMilk0;       // previous world milk
+uniform vec3 uMilk1;       // current world milk
+uniform vec3 uInk0;
+uniform vec3 uInk1;
+uniform vec4 uWipe;        // xy = origin on wall, z = radius, w = ring distortion
 uniform vec3 uL;
 uniform vec4 uPointer;
-uniform vec4 uBodies[${MAX_BODIES}];
+uniform vec4 uBodies[${MAX_BODIES}]; // xyz = pos, w = radius
 uniform vec3 uInvA[3];
-uniform vec3 uQ[6]; // xx, yy, zz, xy, yz, zx bend/bulge
+uniform vec3 uQ[6];
 uniform vec4 uBub[${BUBBLES}];
-uniform sampler2D uWordTex;
-uniform vec4 uWordRect;
+uniform sampler2D uWord0;
+uniform sampler2D uWord1;
+uniform vec4 uWordRect0;
+uniform vec4 uWordRect1;
 
 float smin(float a, float b, float k) {
   k = max(k, 0.001);
@@ -67,10 +73,9 @@ float boxMask(vec2 p, vec2 b, float s) {
   return d.x * d.y;
 }
 
-// Jellico-style studio: milky walls, one big soft overhead lamp, a side strip, and a back rim light
 vec3 studio(vec3 r, float blur) {
-  vec3 c = mix(uMilk * 0.92, uMilk * 0.46 + 0.02, smoothstep(-0.05, 0.8, r.y));
-  c = mix(c, uMilk * 0.8, smoothstep(0.0, -0.5, r.y));
+  vec3 c = mix(uMilk1 * 0.92, uMilk1 * 0.46 + 0.02, smoothstep(-0.05, 0.8, r.y));
+  c = mix(c, uMilk1 * 0.8, smoothstep(0.0, -0.5, r.y));
   if (r.y > 0.03) {
     vec2 p = r.xz / r.y - vec2(-0.62, 0.36);
     p = vec2(p.x * 0.96 + p.y * 0.27, -p.x * 0.27 + p.y * 0.96);
@@ -82,7 +87,6 @@ vec3 studio(vec3 r, float blur) {
   return c;
 }
 
-// Jellico's signature soft round slab (DEEP=0.44, SOFT=3.2) with slow rim ripple
 float slab(vec3 x) {
   float r = length(x.xy);
   float a = r > 1e-4 ? atan(x.y, x.x) : 0.0;
@@ -95,20 +99,35 @@ float slab(vec3 x) {
   return (k - 1.0) * (k < 1.0 ? mix(s, min(s, 0.56), smoothstep(0.1, 0.3, 1.0 - k)) : s * 0.95);
 }
 
-vec3 sampleWall(vec2 p, float inkBoost) {
-  float deep = 0.45 * smoothstep(1.2, 8.5, length((p - vec2(-0.6, 0.8)) * vec2(0.72, 0.86)));
-  vec3 col = uMilk * mix(vec3(1.0), uMilk, deep);
+float sampleWord(sampler2D tex, vec4 rect, vec2 p) {
+  vec2 u = (p - rect.xy) / max(rect.zw, vec2(0.001));
+  if (abs(u.x) > 1.0 || abs(u.y) > 1.0) return 0.0;
+  return texture(tex, vec2(u.x * 0.5 + 0.5, 0.5 - u.y * 0.5)).r;
+}
 
-  // Coloured light halo cast behind the jelly
-  vec2 e = (p - uBodies[0].xy) / max(uBodies[0].w * 2.0, 0.6);
-  col = mix(col, mix(col, uLit, 0.28), exp(-dot(e, e)) * 0.55);
+// Dual-world wall with radial wobbling colour wipe (like jellico)
+vec3 sampleWall(vec2 q, float inkBoost) {
+  float deep = 0.45 * smoothstep(1.2, 8.5, length((q - vec2(-0.6, 0.8)) * vec2(0.72, 0.86)));
 
-  vec2 u = (p - uWordRect.xy) / max(uWordRect.zw, vec2(0.001));
-  if (abs(u.x) <= 1.0 && abs(u.y) <= 1.0) {
-    float alpha = texture(uWordTex, vec2(u.x * 0.5 + 0.5, 0.5 - u.y * 0.5)).r;
-    col = mix(col, uInkCol, alpha * 0.14 * inkBoost);
-  }
-  return col;
+  vec2 d = q - uWipe.xy;
+  float l = length(d);
+  float a = atan(d.y, d.x);
+  float x = l - uWipe.z * (1.0 + 0.045 * sin(3.0 * a + uWipe.z * 0.9) + 0.03 * sin(5.0 * a - uWipe.z * 1.3 + 1.0) + 0.016 * sin(9.0 * a + uWipe.z * 2.0));
+  float k = smoothstep(0.06, -0.06, x);
+  float ring = exp(-x * x * 5.0) * uWipe.w;
+  vec2 p = q - d / max(l, 0.01) * ring * 0.32;
+
+  vec2 e = (q - uBodies[0].xy) / max(uBodies[0].w * 2.0, 0.6);
+  float halo = exp(-dot(e, e)) * 0.55;
+
+  vec3 c0 = uMilk0 * mix(vec3(1.0), uMilk0, deep);
+  vec3 c1 = uMilk1 * mix(vec3(1.0), uMilk1, deep);
+  c1 = mix(c1, mix(c1, uLit, 0.28), halo);
+
+  if (k < 1.0) c0 = mix(c0, uInk0, sampleWord(uWord0, uWordRect0, p) * 0.14 * inkBoost);
+  if (k > 0.0) c1 = mix(c1, uInk1, sampleWord(uWord1, uWordRect1, p) * 0.14 * inkBoost);
+
+  return mix(c0, c1, k) * (1.0 + 0.08 * ring * sign(-x));
 }
 
 vec3 unplace(vec3 p) {
@@ -142,9 +161,12 @@ float map(vec3 p) {
   for (int i = 1; i < ${MAX_BODIES}; i++) {
     vec4 b = uBodies[i];
     if (b.w > 0.01) {
-      float nd = length(p - b.xyz) - b.w;
-      d = smin(d, nd, uGoo);
-      if (uSplit > 0.12) {
+      vec3 sp = (p - b.xyz) / b.w;
+      float nd = slab(sp) * b.w;
+      // Blend with smin in workflow mode, keep distinct bodies in carousel mode
+      float k = mix(uGoo, 0.04, uReelMode);
+      d = smin(d, nd, k);
+      if (uSplit > 0.12 && uReelMode < 0.5) {
         float rod = sdRod(p, uBodies[0].xyz, b.xyz, b.w * 0.24 * (1.0 - uSplit * 0.35));
         d = smin(d, rod, uGoo * 0.65);
       }
@@ -199,8 +221,7 @@ void main() {
     if (!hit) {
       float wt = (wallZ - ro.z) / min(rd.z, -0.15);
       vec2 wallP = (ro + rd * wt).xy;
-      vec3 bg = sampleWall(wallP, leg == 0 ? 1.0 : 2.4);
-      col += thr * bg;
+      col += thr * sampleWall(wallP, leg == 0 ? 1.0 : 2.5);
       break;
     }
 
@@ -208,7 +229,6 @@ void main() {
     vec3 N = calcNormal(P, size) * way;
 
     if (way > 0.0) {
-      // Micro-surface organic ripple
       N = normalize(N + (sin(P.yzx * vec3(5.1, 6.3, 4.7) / size + vec3(0.0, 2.0, 4.0)) + 0.5 * sin(P.zxy * vec3(11.0, 9.0, 13.0) / size)) * 0.011);
 
       float cosI = clamp(-dot(rd, N), 0.0, 1.0);
@@ -226,7 +246,6 @@ void main() {
         way = -1.0;
       }
     } else {
-      // Internal 3-point lamp scattering + 8 floating bubbles
       vec3 pick = vec3(0.0);
       vec3 dim = vec3(1.0);
 
@@ -255,7 +274,7 @@ void main() {
           if (j == 0) deep = max(-d, 0.0);
           else l += clamp(0.5 - d / (size * 0.3), 0.0, 1.0) * size * 0.44;
         }
-        vec3 lit = 0.36 * exp(-uSig * l * 0.45) * (1.0 + 8.0 * pow(clamp(l / (size * 1.32), 0.0, 1.0), 2.0)) + 0.14 * uMilk * exp(-uSig * deep * 1.1);
+        vec3 lit = 0.36 * exp(-uSig * l * 0.45) * (1.0 + 8.0 * pow(clamp(l / (size * 1.32), 0.0, 1.0), 2.0)) + 0.14 * uMilk1 * exp(-uSig * deep * 1.1);
         pick += lit * uLit * exp(-uSig * f * 0.55) * (1.0 - exp(-u * 1.25)) * (k == 1 ? 0.21 : 0.15);
       }
 
@@ -274,7 +293,6 @@ void main() {
     }
   }
 
-  // Tone-map bright studio speculars cleanly
   col = col / (1.0 + col * 0.12);
   fragColor = vec4(pow(max(col, 0.0), vec3(1.0 / 2.2)), 1.0);
 }

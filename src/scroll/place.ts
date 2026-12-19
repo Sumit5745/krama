@@ -56,14 +56,14 @@ export function placeStage(stage: Stage): ScrollState {
 
   const scene = stops[Math.round(at)]?.dataset.stop ?? 'hero';
 
-  if (scene === 'hero') stage.setMode(0, 0);
+  if (scene === 'hero') stage.setMode(0, 0, false);
   else if (scene === 'workflow') {
     const split = workflowStep === 0 ? 0.95 : workflowStep === 1 ? 0.48 : 0.08;
-    stage.setMode(1, split);
-  } else if (scene === 'solutions') stage.setMode(2, 0);
-  else if (scene === 'aeo') stage.setMode(3, 0);
-  else if (scene === 'process') stage.setMode(2, 0.22);
-  else stage.setMode(0, 0);
+    stage.setMode(1, split, false);
+  } else if (scene === 'solutions') stage.setMode(2, 0, true);
+  else if (scene === 'aeo') stage.setMode(3, 0, false);
+  else if (scene === 'process') stage.setMode(2, 0.22, false);
+  else stage.setMode(0, 0, false);
 
   return { scene, workflowStep };
 }

@@ -15,6 +15,7 @@ export function App() {
   const [workflowStep, setWorkflowStep] = useState(0);
   const [activeSolution, setActiveSolution] = useState(0);
   const [activeAeo, setActiveAeo] = useState(0);
+  const [open, setOpen] = useState(false);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -22,9 +23,11 @@ export function App() {
 
     let near = 'hero';
     let since = performance.now();
+    let placing = false;
 
     const stage = new Stage(canvas, {
       frame: () => {
+        if (!placing) return;
         const next = placeStage(stage);
         setWorkflowStep(next.workflowStep);
         const now = performance.now();
@@ -38,6 +41,31 @@ export function App() {
     });
     stageRef.current = stage;
 
+    // Opening arrival choreography (like jellico): center drop-in, then reveal page
+    stage.core.x.to = 0;
+    stage.core.y.to = 0;
+    stage.core.radius.to = 1.15;
+    gsap.delayedCall(0.18, () => stage.poke());
+    const arriveTimer = gsap.delayedCall(0.95, () => {
+      placing = true;
+      setOpen(true);
+      gsap.from('.hero-copy > *', {
+        y: 28,
+        opacity: 0,
+        duration: 0.75,
+        stagger: 0.08,
+        ease: 'power3.out',
+        clearProps: 'transform,opacity',
+      });
+      gsap.from('.nav-wrap', {
+        y: -24,
+        opacity: 0,
+        duration: 0.65,
+        ease: 'back.out(1.4)',
+        clearProps: 'transform,opacity',
+      });
+    });
+
     const offWheel = smoothWheel();
     let lastY = scrollY;
     const onScroll = () => {
@@ -49,6 +77,7 @@ export function App() {
     addEventListener('scroll', onScroll, { passive: true });
 
     return () => {
+      arriveTimer.kill();
       offWheel();
       removeEventListener('scroll', onScroll);
       stage.destroy();
@@ -71,7 +100,7 @@ export function App() {
     <>
       <canvas ref={canvasRef} className="stage-canvas" aria-hidden="true" />
 
-      <header className="nav-wrap">
+      <header className="nav-wrap" style={{ visibility: open ? 'visible' : 'hidden' }}>
         <nav className="nav" aria-label="Primary">
           <Goo />
           <a href="#hero" className="brand">
@@ -88,7 +117,7 @@ export function App() {
         </nav>
       </header>
 
-      <main className="page">
+      <main className="page" style={{ visibility: open ? 'visible' : 'hidden' }}>
         {/* 1. HERO */}
         <section id="hero" className="section hero" data-stop="hero">
           <div className="hero-grid">
@@ -163,7 +192,7 @@ export function App() {
                     className={i === activeSolution ? 'pill active' : 'pill'}
                     onClick={() => {
                       setActiveSolution(i);
-                      stageRef.current?.poke();
+                      stageRef.current?.setReelIndex(i);
                     }}
                   >
                     <Goo dark={i === activeSolution} />

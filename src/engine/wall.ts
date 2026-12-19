@@ -1,3 +1,5 @@
+import gsap from 'gsap';
+
 export interface WallWord {
   tex: WebGLTexture | null;
   w: number;
@@ -9,14 +11,40 @@ export class Wall {
   private prints = new Map<string, WallWord>();
   current: WallWord | null = null;
   prev: WallWord | null = null;
-  wipe = { r: 99, x: 0, y: 0 };
+  wipe = { x: 0, y: 0, r: 99, ring: 0 };
 
   constructor(private gl: WebGL2RenderingContext | null) {}
 
-  setWord(text: string) {
+  setWord(text: string, origin: [number, number] = [0, 0], animate = true) {
     if (this.current?.text === text) return;
     this.prev = this.current;
     this.current = this.print(text);
+
+    gsap.killTweensOf(this.wipe);
+    if (!animate || !this.prev) {
+      this.wipe.r = 99;
+      this.wipe.ring = 0;
+      return;
+    }
+
+    this.wipe.x = origin[0];
+    this.wipe.y = origin[1];
+    this.wipe.r = 0.25;
+    this.wipe.ring = 1;
+    gsap.to(this.wipe, {
+      r: 9.5,
+      duration: 0.95,
+      ease: 'power2.inOut',
+      onComplete: () => {
+        this.wipe.r = 99;
+      },
+    });
+    gsap.to(this.wipe, {
+      ring: 0,
+      duration: 0.35,
+      delay: 0.55,
+      ease: 'power1.in',
+    });
   }
 
   private print(text: string): WallWord {
@@ -28,7 +56,7 @@ export class Wall {
     const px = 220;
     g.font = `800 ${px}px "Syne", system-ui, sans-serif`;
     const m = g.measureText(text);
-    const w = Math.ceil(m.width) + 40;
+    const w = Math.ceil(m.width) + 48;
     const h = Math.ceil(px * 1.15) + 40;
     c.width = w;
     c.height = h;
