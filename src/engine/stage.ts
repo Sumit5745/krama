@@ -14,6 +14,9 @@ export class Stage {
   private program: WebGLProgram | null = null;
   private uniforms: Record<string, WebGLUniformLocation | null> = {};
   private pointer = { x: 0, y: 0, press: 0, active: 0 };
+  private grabbing = false;
+  private grabOffset: [number, number] = [0, 0];
+  private anchorSpot: [number, number] = [0, 0];
   private w = 1;
   private h = 1;
   private time = 0;
@@ -85,6 +88,7 @@ export class Stage {
       'uBackdrop',
       'uPointer',
       'uBodies',
+      'uStretch',
       'uDeform',
     ]) {
       this.uniforms[name] = gl.getUniformLocation(prog, name);
@@ -102,10 +106,13 @@ export class Stage {
 
   place(spot: Spot) {
     const [wx, wy] = this.screenToWorld(spot.x, spot.y);
-    this.core.x.to = wx;
-    this.core.y.to = wy;
-    const worldRadius = ((spot.wide / Math.max(this.h, 1)) * 5.2 * 0.56);
-    this.core.radius.to = Math.max(0.28, Math.min(1.45, worldRadius));
+    this.anchorSpot = [wx, wy];
+    if (!this.grabbing) {
+      this.core.x.to = wx;
+      this.core.y.to = wy;
+    }
+    const worldRadius = (spot.wide / Math.max(this.h, 1)) * 5.2 * 0.56;
+    this.core.radius.to = Math.max(0.32, Math.min(1.45, worldRadius));
   }
 
   setMode(shape: number, split: number) {
@@ -122,15 +129,17 @@ export class Stage {
 
   /** Feed scroll velocity into the liquid-glass spring physics. */
   drag(deltaY: number) {
-    const impulse = Math.max(-0.35, Math.min(0.35, deltaY * 0.0022));
-    this.core.squash.v += impulse * 12;
-    this.core.tiltX.v += impulse * 8;
-    this.core.y.v -= impulse * 4;
+    const impulse = Math.max(-0.4, Math.min(0.4, deltaY * 0.0026));
+    this.core.sy.v += impulse * 9;
+    this.core.sx.v -= impulse * 4.5;
+    this.core.tiltX.v += impulse * 10;
+    this.core.y.v -= impulse * 5;
   }
 
   poke() {
-    this.core.squash.v -= 3.2;
-    this.core.ripple.v += 5.0;
+    this.core.sy.v -= 4.2;
+    this.core.sx.v += 3.8;
+    this.core.ripple.v += 6.0;
   }
 
   private resize = () => {
@@ -145,25 +154,61 @@ export class Stage {
   private listen() {
     const onMove = (e: PointerEvent) => {
       const [wx, wy] = this.screenToWorld(e.clientX, e.clientY);
+      const prevX = this.pointer.x;
+      const prevY = this.pointer.y;
       this.pointer.x = wx;
       this.pointer.y = wy;
       this.pointer.active = 1;
-      const dx = wx - this.core.x.x;
-      const dy = wy - this.core.y.x;
-      if (Math.hypot(dx, dy) < this.core.radius.x * 1.4) {
-        this.core.tiltY.to = dx * 0.25;
-        this.core.tiltX.to = -dy * 0.25;
+
+      if (this.grabbing) {
+        const tx = wx - this.grabOffset[0];
+        const ty = wy - this.grabOffset[1];
+        // Elastic pull: follows cursor but resists slightly so it stretches!
+        this.core.x.to = this.anchorSpot[0] + (tx - this.anchorSpot[0]) * 0.72;
+        this.core.y.to = this.anchorSpot[1] + (ty - this.anchorSpot[1]) * 0.72;
+        const dx = wx - prevX;
+        const dy = wy - prevY;
+        this.core.sx.to = 1 + Math.min(0.28, Math.abs(dx) * 1.4);
+        this.core.sy.to = 1 + Math.min(0.28, Math.abs(dy) * 1.4);
+        this.core.shearX.to = Math.max(-0.25, Math.min(0.25, dx * 1.6));
+        this.core.shearY.to = Math.max(-0.25, Math.min(0.25, dy * 1.6));
       } else {
-        this.core.tiltY.to = 0;
-        this.core.tiltX.to = 0;
+        const dx = wx - this.core.x.x;
+        const dy = wy - this.core.y.x;
+        if (Math.hypot(dx, dy) < this.core.radius.x * 1.45) {
+          this.core.tiltY.to = dx * 0.28;
+          this.core.tiltX.to = -dy * 0.28;
+        } else {
+          this.core.tiltY.to = 0;
+          this.core.tiltX.to = 0;
+        }
       }
     };
-    const onDown = () => {
+
+    const onDown = (e: PointerEvent) => {
+      const [wx, wy] = this.screenToWorld(e.clientX, e.clientY);
+      const dx = wx - this.core.x.x;
+      const dy = wy - this.core.y.x;
       this.pointer.press = 1;
-      this.poke();
+      if (Math.hypot(dx, dy) < this.core.radius.x * 1.35) {
+        this.grabbing = true;
+        this.grabOffset = [dx, dy];
+        this.poke();
+      }
     };
+
     const onUp = () => {
       this.pointer.press = 0;
+      if (this.grabbing) {
+        this.grabbing = false;
+        this.core.x.to = this.anchorSpot[0];
+        this.core.y.to = this.anchorSpot[1];
+        this.core.sx.to = 1;
+        this.core.sy.to = 1;
+        this.core.shearX.to = 0;
+        this.core.shearY.to = 0;
+        this.core.ripple.v += 5.5;
+      }
     };
 
     addEventListener('resize', this.resize);
@@ -204,15 +249,22 @@ export class Stage {
     gl.uniform2f(u.uRes, this.canvas.width, this.canvas.height);
     gl.uniform1f(u.uTime, this.time);
     gl.uniform1f(u.uShape, this.core.shape.x);
-    gl.uniform1f(u.uGoo, 0.42);
+    gl.uniform1f(u.uGoo, 0.44);
     gl.uniform1f(u.uSplit, this.core.split.x);
     gl.uniform3fv(u.uAbsorb, this.core.absorb);
     gl.uniform3fv(u.uGlow, this.core.glow);
     gl.uniform3fv(u.uBackdrop, this.core.backdrop);
     gl.uniform4f(u.uPointer, this.pointer.x, this.pointer.y, this.pointer.press, this.pointer.active);
     gl.uniform4f(
+      u.uStretch,
+      this.core.sx.x,
+      this.core.sy.x,
+      this.core.shearX.x,
+      this.core.shearY.x
+    );
+    gl.uniform4f(
       u.uDeform,
-      this.core.squash.x,
+      0,
       this.core.tiltX.x,
       this.core.tiltY.x,
       this.core.ripple.x * 0.1
@@ -229,7 +281,6 @@ export class Stage {
     bodies[2] = 0;
     bodies[3] = cr * (1 - sp * 0.25);
 
-    // Satellite nodes fan out during the workflow section
     const angles = [0.6, 2.2, 3.8, 5.1, 1.3];
     for (let i = 1; i < MAX_BODIES; i++) {
       const a = angles[i - 1] + this.time * (0.35 + i * 0.08);
